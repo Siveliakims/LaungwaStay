@@ -15,6 +15,7 @@ const featured=document.getElementById('featured-properties');
 const all=document.getElementById('all-properties');
 const premium=document.getElementById('premium-properties');
 const isPreview=properties.length===0;
+const params=new URLSearchParams(location.search);
 if(featured)featured.innerHTML=isPreview?previewStays.map(p=>propertyCard(p,{preview:true})).join(''):properties.slice(0,6).map(p=>propertyCard(p)).join('');
 if(premium)premium.innerHTML=properties.length?properties.slice(0,12).map(p=>propertyCard(p)).join(''):'<div class="empty-state">Featured stays will appear here as approved properties join LuangwaStay.</div>';
 if(all){
@@ -45,7 +46,6 @@ if(all){
  sort?.addEventListener('change',render);
  render();
 }
-const params=new URLSearchParams(location.search);
 document.getElementById('home-search')?.addEventListener('submit',e=>{e.preventDefault();const f=e.currentTarget;const p=new URLSearchParams();['destination','checkin','checkout','guests'].forEach(k=>{if(f.elements[k]?.value)p.set(k,f.elements[k].value);});if(p.get('checkin')&&p.get('checkout')&&p.get('checkout')<=p.get('checkin')){alert('Check-out must be after check-in.');return;}location.href='stays.html'+(p.size?'?'+p.toString():'');});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-save]');if(b){e.preventDefault();alert('Sign in to save your favourite stays.');location.href=prefix+'login.html';}});
 const detail=document.getElementById('property-detail');
