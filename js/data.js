@@ -6,18 +6,25 @@ export const previewStays = [
  {id:'preview-2',name:'A sample garden guesthouse',town:'Mfuwe',district:'Mambwe',province:'Eastern Province',property_type:'guesthouse',description:'A preview of a welcoming guesthouse listing.',image_url:'https://images.unsplash.com/photo-1516426122078-c23e76319801?auto=format&fit=crop&w=1000&q=82',price_per_night:null},
  {id:'preview-3',name:'A sample bush retreat',town:'South Luangwa',district:'Mambwe',province:'Eastern Province',property_type:'lodge',description:'A preview of a quiet stay surrounded by nature.',image_url:'https://images.unsplash.com/photo-1445019980597-93fa8acb246c?auto=format&fit=crop&w=1000&q=82',price_per_night:null}
 ];
+
+// Public visitors use the database's approved-only RPCs. Direct table reads are restricted by RLS.
 export async function getApprovedProperties(){
  if(!client)return {data:[],error:new Error('Supabase is not configured.')};
- const {data,error}=await client.from('properties')
-  .select('id,name,description,property_type,country,province,district,town,address,status,property_images(image_url,is_cover,display_order),rooms(price_per_night,currency)')
-  .eq('status','approved').limit(60);
+ const {data,error}=await client.rpc('get_public_properties');
  if(error){console.error('Could not load approved stays:',error.message);return {data:[],error};}
- const rows=(data||[]).map(p=>{
-  const photos=[...(p.property_images||[])].sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)||a.display_order-b.display_order);
-  const rooms=p.rooms||[];
-  const prices=rooms.map(r=>Number(r.price_per_night)).filter(n=>Number.isFinite(n)&&n>0).sort((a,b)=>a-b);
-  return {...p,image_url:photos[0]?.image_url||'',price_per_night:prices[0]??null,currency:rooms.find(r=>Number(r.price_per_night)===prices[0])?.currency||'ZMW',location:[p.town,p.district,p.province,p.country||'Zambia'].filter(Boolean).join(', ')};
- });
+ const rows=await Promise.all((data||[]).slice(0,60).map(async p=>{
+  const {data:images,error:imageError}=await client.rpc('get_public_property_images',{property_uuid:p.property_id});
+  if(imageError)console.warn('Property photos could not be loaded:',imageError.message);
+  const sorted=[...(images||[])].sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)||a.display_order-b.display_order);
+  return {
+   id:p.property_id,name:p.property_name,slug:p.slug,description:p.description,property_type:p.property_type,
+   country:p.country,province:p.province,district:p.district,town:p.town,address:p.address,contact_phone:p.contact_phone,
+   check_in_time:p.check_in_time,check_out_time:p.check_out_time,
+   property_images:sorted,image_url:sorted[0]?.image_url||'',
+   location:[p.town,p.district,p.province,p.country||'Zambia'].filter(Boolean).join(', '),
+   price_per_night:null,currency:'ZMW'
+  };
+ }));
  return {data:rows,error:null};
 }
 export function escapeHtml(value=''){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
