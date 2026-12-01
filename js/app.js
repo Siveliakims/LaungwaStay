@@ -1,158 +1,72 @@
-import { client } from './supabase.js';
-import { signIn, signUp, signOut, getSession, getProfile } from './auth.js';
-import { getApprovedProperties, demoProperties, propertyCard } from './data.js';
+import { signIn, signUp, signOut, getSession } from './auth.js';
+import { getApprovedProperties, previewStays, propertyCard, escapeHtml } from './data.js';
 
-const path = location.pathname;
-const prefix = path.includes('/owner/')||path.includes('/admin/')||path.includes('/account/') ? '../' : '';
-const header = `<header class="site-header"><div class="container nav-row"><a class="brand" href="${prefix}index.html">Luangwa<span>Stay</span></a><button class="mobile-toggle" id="mobile-toggle" aria-label="Open menu">☰</button><nav class="nav-links" id="nav-links"><a href="${prefix}index.html">Home</a><a href="${prefix}stays.html">Explore stays</a><a href="${prefix}destinations.html">Destinations</a><a href="${prefix}premium.html">Premium</a><a href="${prefix}sponsors.html">Sponsors</a><a href="${prefix}list-property.html">List your property</a></nav><div class="nav-actions"><a class="btn btn-outline" href="${prefix}login.html">Sign in</a></div></div></header>`;
-const footer = `<footer class="footer"><div class="container"><div class="footer-grid"><div><a class="brand" href="${prefix}index.html">Luangwa<span>Stay</span></a><p>Discover your perfect stay. Connecting travellers with welcoming accommodation and local hospitality.</p></div><div><h4>EXPLORE</h4><p><a href="${prefix}stays.html">Explore stays</a></p><p><a href="${prefix}destinations.html">Destinations</a></p><p><a href="${prefix}premium.html">Premium stays</a></p></div><div><h4>WORK WITH US</h4><p><a href="${prefix}list-property.html">List your property</a></p><p><a href="${prefix}about.html">About LuangwaStay</a></p><p><a href="${prefix}contact.html">Contact</a></p></div></div><div class="footer-bottom">© ${new Date().getFullYear()} LuangwaStay. All rights reserved.</div></div></footer>`;
+const path=location.pathname;
+const prefix=/\/(owner|admin|account)\//.test(path)?'../':'';
+const header='<header class="site-header"><div class="container nav-row"><a class="brand" href="'+prefix+'index.html"><span class="brand-mark">L</span>Luangwa<span>Stay</span></a><button class="mobile-toggle" id="mobile-toggle" aria-label="Toggle navigation">☰</button><nav class="nav-links" id="nav-links"><a href="'+prefix+'index.html">Home</a><a href="'+prefix+'stays.html">Explore stays</a><a href="'+prefix+'destinations.html">Destinations</a><a href="'+prefix+'about.html">About</a></nav><div class="nav-actions"><a class="nav-host" href="'+prefix+'list-property.html">Become a host</a><a class="nav-user" href="'+prefix+'login.html">Sign in</a></div></div></header>';
+const footer='<footer class="footer"><div class="container"><div class="footer-grid"><div><a class="brand" href="'+prefix+'index.html">LuangwaStay</a><p>Discover welcoming accommodation across South Luangwa and Zambia. Stay local, travel thoughtfully.</p></div><div><h4>DISCOVER</h4><p><a href="'+prefix+'stays.html">Explore stays</a></p><p><a href="'+prefix+'destinations.html">Destinations</a></p><p><a href="'+prefix+'about.html">About us</a></p></div><div><h4>PARTNER WITH US</h4><p><a href="'+prefix+'list-property.html">List your property</a></p><p><a href="'+prefix+'login.html">Host sign in</a></p><p><a href="'+prefix+'contact.html">Contact</a></p></div></div><div class="footer-bottom">© '+new Date().getFullYear()+' LuangwaStay. All rights reserved.</div></div></footer>';
 document.getElementById('site-header')?.insertAdjacentHTML('afterbegin',header);
 document.getElementById('site-footer')?.insertAdjacentHTML('afterbegin',footer);
-document.getElementById('mobile-toggle')?.addEventListener('click',()=>document.getElementById('nav-links')?.classList.toggle('open'));
+document.getElementById('mobile-toggle')?.addEventListener('click',()=>document.body.classList.toggle('mobile-menu-open'));
 
-const {data:properties,demo}=await getApprovedProperties();
+let properties=[],loadError=null;
+try{const result=await getApprovedProperties();properties=result.data;loadError=result.error;}catch(error){loadError=error;}
 const featured=document.getElementById('featured-properties');
-if(featured) featured.innerHTML=(demo?properties.filter(p=>p.featured):properties.slice(0,3)).map(propertyCard).join('')||'<div class="empty-state">No approved stays are listed yet.</div>';
 const all=document.getElementById('all-properties');
+const premium=document.getElementById('premium-properties');
+const isPreview=properties.length===0;
+const params=new URLSearchParams(location.search);
+if(featured)featured.innerHTML=isPreview?previewStays.map(p=>propertyCard(p,{preview:true})).join(''):properties.slice(0,6).map(p=>propertyCard(p)).join('');
+if(premium)premium.innerHTML=properties.length?properties.slice(0,12).map(p=>propertyCard(p)).join(''):'<div class="empty-state">Featured stays will appear here as approved properties join LuangwaStay.</div>';
 if(all){
- const params=new URLSearchParams(location.search);
- const searchForm=document.getElementById('stay-search');
- const destinationField=searchForm?.elements.q;
- const checkinField=searchForm?.elements.checkin;
- const checkoutField=searchForm?.elements.checkout;
- const guestsField=searchForm?.elements.guests;
- const status=document.getElementById('search-message');
- const typeInputs=[...document.querySelectorAll('[name="stay-type"]')];
- const priceFilter=document.getElementById('price-filter');
- const sortField=document.getElementById('sort-stays');
- const requestedTypes=params.getAll('type').map(value=>value.toLowerCase());
- const requestedType=(params.get('type')||'').toLowerCase();
- if(destinationField)destinationField.value=params.get('destination')||params.get('q')||'';
- if(checkinField)checkinField.value=params.get('checkin')||'';
- if(checkoutField)checkoutField.value=params.get('checkout')||'';
- if(guestsField)guestsField.value=params.get('guests')||'2';
- if(priceFilter)priceFilter.value=params.get('price')||'';
- if(sortField)sortField.value=params.get('sort')||'recommended';
- typeInputs.forEach(input=>input.checked=(requestedTypes.length?requestedTypes:requestedType?[requestedType]:[]).includes(input.value.toLowerCase()));
- const localDate=day=>{const d=new Date();d.setDate(d.getDate()+day);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
- if(checkinField)checkinField.min=localDate(0);
- if(checkoutField)checkoutField.min=checkinField?.value||localDate(0);
- checkinField?.addEventListener('change',()=>{if(checkoutField){checkoutField.min=checkinField.value||localDate(0);if(checkoutField.value&&checkoutField.value<=checkinField.value)checkoutField.value='';}});
- const priceOf=p=>{const raw=p.price_from??p.price??'';const n=Number(raw);if(Number.isFinite(n)&&n>0)return n;const parsed=String(raw).replace(/,/g,'').match(/\d+(?:\.\d+)?/);return parsed?Number(parsed[0]):0;};
- const syncSearchUrl=()=>{
-  const next=new URLSearchParams();
-  const destination=String(destinationField?.value||'').trim();
-  if(destination)next.set('destination',destination);
-  if(checkinField?.value)next.set('checkin',checkinField.value);
-  if(checkoutField?.value)next.set('checkout',checkoutField.value);
-  if(guestsField?.value)next.set('guests',guestsField.value);
-  typeInputs.filter(input=>input.checked).forEach(input=>next.append('type',input.value.toLowerCase()));
-  if(priceFilter?.value)next.set('price',priceFilter.value);
-  if(sortField?.value&&sortField.value!=='recommended')next.set('sort',sortField.value);
-  history.replaceState(null,'',location.pathname+(next.size?'?'+next.toString():''));
- };
+ const search=document.getElementById('stay-search');
+ const dest=search?.elements.destination;
+ const checkin=search?.elements.checkin;
+ const checkout=search?.elements.checkout;
+ const guests=search?.elements.guests;
+ if(dest)dest.value=params.get('destination')||'';
+ if(checkin)checkin.value=params.get('checkin')||'';
+ if(checkout)checkout.value=params.get('checkout')||'';
+ if(guests)guests.value=params.get('guests')||'2';
+ let activeType=(params.get('type')||'').toLowerCase();
+ const sort=document.getElementById('sort-stays');
+ const count=document.getElementById('results-count');
+ const chips=[...document.querySelectorAll('[data-type]')];
  const render=()=>{
-  const term=String(destinationField?.value||'').trim().toLowerCase();
-  const selectedTypes=typeInputs.filter(input=>input.checked).map(input=>input.value.toLowerCase());
-  const budget=priceFilter?.value||'';
-  let list=properties.filter(p=>{
-   const matchesTerm=!term||JSON.stringify(p).toLowerCase().includes(term);
-   const matchesType=!selectedTypes.length||selectedTypes.includes(String(p.property_type||'').toLowerCase());
-   const price=priceOf(p);
-   const matchesBudget=!budget||(price>0&&(budget==='under-1000'?price<1000:budget==='1000-2000'?price>=1000&&price<=2000:price>2000));
-   return matchesTerm&&matchesType&&matchesBudget;
-  });
-  const sort=sortField?.value||'recommended';
-  list.sort((a,b)=>{
-   if(sort==='price-low'||sort==='price-high'){
-    const pa=priceOf(a),pb=priceOf(b);
-    if(!pa&&!pb)return 0;
-    if(!pa)return 1;
-    if(!pb)return -1;
-    return sort==='price-low'?pa-pb:pb-pa;
-   }
-   if(sort==='name')return String(a.name||a.title||'').localeCompare(String(b.name||b.title||''));
-   return Number(Boolean(b.featured||b.is_premium))-Number(Boolean(a.featured||a.is_premium));
-  });
-  all.innerHTML=list.map(propertyCard).join('')||(properties.length?'<div class="empty-state">No stays match these filters. Try widening your search.</div>':'<div class="empty-state">No properties are listed yet. Please check back soon, or <a href="list-property.html">list your property</a>.</div>');
-  document.getElementById('results-count').textContent=list.length+' '+(demo?'sample stays':'listed stays');
+  const term=(dest?.value||'').trim().toLowerCase();
+  let rows=properties.filter(p=>(!term||[p.name,p.town,p.district,p.province,p.description].join(' ').toLowerCase().includes(term))&&(!activeType||String(p.property_type).toLowerCase()===activeType));
+  const order=sort?.value||'recommended';
+  rows.sort((a,b)=>order==='name'?a.name.localeCompare(b.name):order==='price-low'?(a.price_per_night||Infinity)-(b.price_per_night||Infinity):order==='price-high'?(b.price_per_night||0)-(a.price_per_night||0):0);
+  if(count)count.textContent=loadError?'Live stays could not be loaded. Please try again later.':isPreview?'No approved properties are published yet · Design previews are on the homepage':'Showing '+rows.length+' '+(rows.length===1?'stay':'stays');
+  all.innerHTML=rows.length?rows.map(p=>propertyCard(p)).join(''):(loadError?'<div class="empty-state">We could not connect to the live property catalogue. Please refresh in a moment.</div>':'<div class="empty-state">No approved stays are listed yet. Check back soon as local hosts join LuangwaStay.</div>');
+  chips.forEach(c=>c.classList.toggle('active',c.dataset.type===activeType));
  };
- searchForm?.addEventListener('submit',event=>{
-  event.preventDefault();
-  if(checkinField?.value&&checkoutField?.value&&checkoutField.value<=checkinField.value){if(status)status.textContent='Check-out must be after check-in.';checkoutField.focus();return;}
-  syncSearchUrl();
-  if(status)status.textContent=checkinField?.value||checkoutField?.value?'Dates and guest count are saved in your search. Room availability is not connected yet.':'Search updated.';
-  render();
- });
- typeInputs.forEach(input=>input.addEventListener('change',()=>{syncSearchUrl();render();}));
- priceFilter?.addEventListener('change',()=>{syncSearchUrl();render();});
- sortField?.addEventListener('change',()=>{syncSearchUrl();render();});
+ search?.addEventListener('submit',e=>{e.preventDefault();if(checkin?.value&&checkout?.value&&checkout.value<=checkin.value){alert('Check-out must be after check-in.');return;}render();});
+ chips.forEach(c=>c.addEventListener('click',()=>{activeType=c.dataset.type;render();}));
+ sort?.addEventListener('change',render);
  render();
 }
-const premium=document.getElementById('premium-properties');if(premium)premium.innerHTML=(demo?properties:properties.filter(p=>p.is_premium||p.featured)).map(propertyCard).join('')||'<div class="empty-state">Premium stays will appear here.</div>';
+document.getElementById('home-search')?.addEventListener('submit',e=>{e.preventDefault();const f=e.currentTarget;const p=new URLSearchParams();['destination','checkin','checkout','guests'].forEach(k=>{if(f.elements[k]?.value)p.set(k,f.elements[k].value);});if(p.get('checkin')&&p.get('checkout')&&p.get('checkout')<=p.get('checkin')){alert('Check-out must be after check-in.');return;}location.href='stays.html'+(p.size?'?'+p.toString():'');});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-save]');if(b){e.preventDefault();alert('Sign in to save your favourite stays.');location.href=prefix+'login.html';}});
 const detail=document.getElementById('property-detail');
 if(detail){
- const id=new URLSearchParams(location.search).get('id')||new URLSearchParams(location.search).get('demo');
+ const id=params.get('id');
  const p=properties.find(x=>x.id===id);
- if(!p){detail.innerHTML='<div class="empty-state">This property could not be found. <a href="stays.html">Browse all stays</a>.</div>';}
- else{detail.innerHTML=`<p class="eyebrow">${p.location||'Zambia'}</p><h1 style="font:500 45px Playfair Display;color:var(--green)">${p.name||'Accommodation'}</h1><div class="property-layout"><div><div class="property-cover" style="background-image:url('${p.image||p.cover_image_url||'https://images.unsplash.com/photo-1445019980597-93fa8acb246c?auto=format&fit=crop&w=1200&q=80'}')"></div><h2>About this stay</h2><p>${p.description||'Discover this accommodation.'}</p><p class="muted">${demo?'Sample listing — not bookable.':'Property details are being connected to the live room and availability tables.'}</p></div><aside class="booking-box"><span class="eyebrow">PLAN YOUR STAY</span><h2>${p.price||'Check rates'}</h2><p>Choose your dates and room options when live booking is enabled.</p><a class="btn btn-primary full" href="login.html">Sign in to continue</a><p class="form-note">Bookings and payments will be confirmed through secure server-side services.</p></aside></div>`;}
-}
-document.getElementById('home-search')?.addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const params=new URLSearchParams();for(const key of ['destination','checkin','checkout','guests']){const value=String(fd.get(key)||'').trim();if(value)params.set(key,value);}if(fd.get('checkin')&&fd.get('checkout')&&String(fd.get('checkout'))<=String(fd.get('checkin'))){alert('Check-out must be after check-in.');return;}location.href='stays.html'+(params.size?'?'+params.toString():'');});
-document.getElementById('login-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const msg=document.getElementById('auth-message');msg.textContent='Signing in…';try{await signIn(f.email.value,f.password.value);msg.textContent='Signed in. Redirecting…';location.href='account/dashboard.html';}catch(err){msg.textContent=err.message;}});
-document.getElementById('register-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const msg=document.getElementById('auth-message');msg.textContent='Creating account…';try{const result=await signUp({email:f.email.value,password:f.password.value,fullName:f.full_name.value,accountType:f.account_type.value});msg.textContent=result.session?'Account created.':'Check your email to confirm your account.';}catch(err){msg.textContent=err.message;}});
-document.querySelectorAll('[data-signout]').forEach(b=>b.addEventListener('click',async()=>{await signOut();location.href='../index.html';}));
-const protectedPage=document.body.dataset.page==='protected';
-if(protectedPage){
- const session=await getSession();
- if(!session){const dest=encodeURIComponent(location.pathname+location.search);location.href=prefix+'login.html?next='+dest;}
+ if(!p){detail.innerHTML=loadError?'<div class="empty-state">We could not load this stay right now. Please try again later.</div>':'<div class="empty-state">This stay is not available. It may be awaiting approval or the link may be incorrect.<br><a class="plain-link" href="stays.html">Browse all stays</a></div>';}
  else{
-  const profile=await getProfile(session.user.id);
-  const required=document.body.dataset.role;
-  // Do not infer admin/owner authority from user-editable metadata. The existing RLS policies remain authoritative.
-  const box=document.getElementById('dashboard-data')||document.getElementById('owner-data')||document.getElementById('admin-data');
-  if(box){
-   if(path.endsWith('/account/profile.html')){
-    const metadata=session.user.user_metadata||{};
-    const nameField=profile?['full_name','fullName','display_name','displayName','name'].find(key=>Object.hasOwn(profile,key)):null;
-    const phoneField=profile?['phone','phone_number','phoneNumber','mobile','mobile_number'].find(key=>Object.hasOwn(profile,key)):null;
-    const fullName=profile?.[nameField]||metadata.full_name||metadata.fullName||metadata.name||'';
-    const phone=profile?.[phoneField]||metadata.phone||metadata.phone_number||'';
-    const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-    box.innerHTML=`<form class="form-card" id="profile-form"><label>Full name<input name="full_name" autocomplete="name" required value="${escapeHtml(fullName)}"></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" value="${escapeHtml(phone)}"></label><label>Email address<input type="email" value="${escapeHtml(session.user.email)}" disabled><small class="form-note">Email changes are managed through your sign-in settings.</small></label><button class="btn btn-primary" type="submit">Save profile</button><p id="profile-message" class="form-note" aria-live="polite"></p></form>`;
-    document.getElementById('profile-form').addEventListener('submit',async event=>{
-     event.preventDefault();
-     const form=event.currentTarget;
-     const message=document.getElementById('profile-message');
-     const button=form.querySelector('button[type="submit"]');
-     const nextName=form.elements.full_name.value.trim();
-     const nextPhone=form.elements.phone.value.trim();
-     button.disabled=true;
-     message.textContent='Saving…';
-     try{
-      const {error:authError}=await client.auth.updateUser({data:{full_name:nextName,phone:nextPhone}});
-      if(authError)throw authError;
-      if(profile&&(nameField||phoneField)){
-       const changes={};
-       if(nameField)changes[nameField]=nextName;
-       if(phoneField)changes[phoneField]=nextPhone;
-       const {error:profileError}=await client.from('profiles').update(changes).eq('id',session.user.id);
-       if(profileError){
-        console.warn('Profile table update:',profileError.message);
-        message.textContent='Your account details were saved, but the profile table could not be synced: '+profileError.message;
-       }else{
-        if(nameField)profile[nameField]=nextName;
-        if(phoneField)profile[phoneField]=nextPhone;
-        message.textContent='Profile saved.';
-       }
-      }else message.textContent='Profile saved to your account.';
-     }catch(error){
-      message.textContent=error.message||'Your profile could not be saved.';
-     }finally{button.disabled=false;}
-    });
-   }else box.innerHTML=`<p>Signed in as <strong>${session.user.email}</strong>.</p><p class="muted">Account role and page permissions are enforced by your Supabase database policies. Configure role-aware routing using the protected profile fields in your existing schema.</p>`;
-  }
+  const imgs=(p.property_images||[]).map(x=>x.image_url).filter(Boolean);
+  while(imgs.length<3)imgs.push(imgs[0]||'https://images.unsplash.com/photo-1445019980597-93fa8acb246c?auto=format&fit=crop&w=1000&q=80');
+  detail.innerHTML='<div class="property-heading"><div><h1>'+escapeHtml(p.name)+'</h1><div class="property-location">'+escapeHtml(p.location)+'</div></div><a class="plain-link" href="stays.html">← Back to stays</a></div><div class="gallery-grid">'+imgs.slice(0,3).map(src=>'<img src="'+escapeHtml(src)+'" alt="'+escapeHtml(p.name)+' accommodation photo">').join('')+'</div><div class="property-content"><section class="property-main"><h2>About this stay</h2><p>'+escapeHtml(p.description||'Contact the property for more information.')+'</p><h2>Location</h2><p>'+escapeHtml(p.location)+'</p><h2>Contact and check-in</h2><p>'+(p.contact_phone?'Phone: '+escapeHtml(p.contact_phone):'Contact details will be provided by the host.')+'</p><p>'+(p.check_in_time?'Check-in: '+escapeHtml(p.check_in_time):'')+(p.check_out_time?' · Check-out: '+escapeHtml(p.check_out_time):'')+'</p></section><aside class="booking-card"><strong>Rates on request</strong><p>Contact the host to ask about room options and current rates.</p>'+(p.contact_phone?'<a class="btn" href="tel:'+escapeHtml(p.contact_phone)+'">Contact property</a>':'<a class="btn" href="login.html">Sign in to continue</a>')+'<p class="form-note">Online availability checks and booking confirmation are not active yet.</p></aside></div>';
  }
 }
-document.getElementById('property-form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('owner-message').textContent='Form captured in the interface. Map the property fields to your existing properties table before enabling inserts.';});
-document.getElementById('contact-form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('contact-status').textContent='Thank you. The contact form needs an email provider or secure Edge Function before messages can be delivered.';});
-const accountType=new URLSearchParams(location.search).get('type');if(accountType==='owner'&&document.getElementById('account-type'))document.getElementById('account-type').value='owner';
+document.getElementById('login-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,m=document.getElementById('auth-message');m.textContent='Signing in…';try{await signIn(f.email.value,f.password.value);location.href=new URLSearchParams(location.search).get('next')||'account/dashboard.html';}catch(err){m.textContent=err.message;}});
+document.getElementById('register-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,m=document.getElementById('auth-message');m.textContent='Creating account…';try{const result=await signUp({email:f.email.value,password:f.password.value,fullName:f.full_name.value,accountType:f.account_type.value});m.textContent=result.session?(f.account_type.value==='owner'?'Account created. Complete host setup after signing in.':'Account created.'):'Check your email to confirm your account, then sign in.';}catch(err){m.textContent=err.message;}});
+document.querySelectorAll('[data-signout]').forEach(b=>b.addEventListener('click',async()=>{await signOut();location.href=prefix+'index.html';}));
+if(document.body.dataset.page==='protected'){
+ const session=await getSession();
+ if(!session){location.href=prefix+'login.html?next='+encodeURIComponent(location.pathname+location.search);}
+ else{const box=document.getElementById('dashboard-data')||document.getElementById('owner-data')||document.getElementById('admin-data');if(box)box.innerHTML='<p>Signed in as <strong>'+escapeHtml(session.user.email)+'</strong>.</p><p class="form-note">Your access is controlled by the database security policies. Dashboard tools are being connected in the next build stage.</p>';}
+}
+document.getElementById('property-form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('owner-message').textContent='Property submission is not active yet. We are connecting the form to the approved owner workflow.';});
+document.getElementById('contact-form')?.addEventListener('submit',e=>{e.preventDefault();document.getElementById('contact-status').textContent='Thank you. The contact form is not connected to message delivery yet.';});
+const accountType=params.get('type');if(accountType==='owner'&&document.getElementById('account-type'))document.getElementById('account-type').value='owner';
