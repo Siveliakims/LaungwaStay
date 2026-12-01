@@ -38,7 +38,7 @@ if(all){
   const order=sort?.value||'recommended';
   rows.sort((a,b)=>order==='name'?a.name.localeCompare(b.name):order==='price-low'?(a.price_per_night||Infinity)-(b.price_per_night||Infinity):order==='price-high'?(b.price_per_night||0)-(a.price_per_night||0):0);
   if(count)count.textContent=loadError?'Live stays could not be loaded. Please try again later.':isPreview?'No approved properties are published yet · Design previews are on the homepage':'Showing '+rows.length+' '+(rows.length===1?'stay':'stays');
-  all.innerHTML=rows.length?rows.map(p=>propertyCard(p)).join():(loadError?'<div class="empty-state">We could not connect to the live property catalogue. Please refresh in a moment.</div>':'<div class="empty-state">No approved stays are listed yet. Check back soon as local hosts join LuangwaStay.</div>');
+  all.innerHTML=rows.length?rows.map(p=>propertyCard(p)).join(''):(loadError?'<div class="empty-state">We could not connect to the live property catalogue. Please refresh in a moment.</div>':'<div class="empty-state">No approved stays are listed yet. Check back soon as local hosts join LuangwaStay.</div>');
   chips.forEach(c=>c.classList.toggle('active',c.dataset.type===activeType));
  };
  search?.addEventListener('submit',e=>{e.preventDefault();if(checkin?.value&&checkout?.value&&checkout.value<=checkin.value){alert('Check-out must be after check-in.');return;}render();});
